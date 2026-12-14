@@ -135,7 +135,7 @@ def main():
         ]
         subprocess.run(cmd, cwd=ROOT, check=True)
         subprocess.run(cmd + ["--write"], cwd=ROOT, check=True)
-    print("GMAIL_IMPORT_PASS: approved reference-price snapshot validated and locally updated")
+    print("GMAIL_IMPORT_PASS: approved reference-price snapshot validated; updated or unchanged")
     print("GMAIL_MESSAGE_ID_SHA_NOT_LOGGED; raw attachment discarded")
 
 

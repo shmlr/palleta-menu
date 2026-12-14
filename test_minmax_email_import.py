@@ -137,6 +137,44 @@ class MinMaxEveningTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"timestamp"):self.evaluate(sent="2026-10-14T15:20:11+03:00")
         with self.assertRaisesRegex(ValueError,"too old"):self.evaluate(now=NOW+timedelta(days=1))
 
+    def test_delayed_evening_report_accepted_next_morning(self):
+        capture = datetime.fromisoformat("2026-10-14T20:52:52+03:00")
+        for age in (timedelta(hours=14), timedelta(hours=24)):
+            with self.subTest(age=age):
+                _, audit = self.evaluate(now=capture + age)
+                self.assertEqual(audit["updated_prices"], 1)
+                self.assertFalse(audit["stock_published"])
+
+    def test_report_older_than_24h_stops(self):
+        capture = datetime.fromisoformat("2026-10-14T20:52:52+03:00")
+        with self.assertRaisesRegex(ValueError, "too old"):
+            self.evaluate(now=capture + timedelta(hours=24, seconds=1))
+
+    def test_repeated_valid_snapshot_is_noop(self):
+        updated, _ = self.evaluate()
+        self.cat.write_text(json.dumps(updated, ensure_ascii=False), encoding="utf-8")
+        outcome, audit = self.evaluate()
+        self.assertEqual(outcome, updated)
+        self.assertEqual(audit["result"], "NO_NEW_REPORT")
+        self.assertEqual(audit["updated_prices"], 0)
+
+    def test_older_than_imported_snapshot_stops(self):
+        updated, _ = self.evaluate()
+        for p in updated["products"]:
+            if p["id"] == "potato":
+                p["price_snapshot_time"] = "2026-10-14T20:53:00+03:00"
+        self.cat.write_text(json.dumps(updated, ensure_ascii=False), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "not newer"):
+            self.evaluate()
+
+    def test_same_timestamp_different_price_stops(self):
+        updated, _ = self.evaluate()
+        self.cat.write_text(json.dumps(updated, ensure_ascii=False), encoding="utf-8")
+        old = next(p["price"] for p in updated["products"] if p["id"] == "potato")
+        self.synthetic({"potato_club": round(old + 0.01, 2)})
+        with self.assertRaisesRegex(ValueError, "same report timestamp"):
+            self.evaluate()
+
     def test_bad_unit_manifest_stops(self):
         manifest=json.loads(self.allow.read_text(encoding="utf-8"))
         manifest["approved"][0]["ut_unit"]="шт"

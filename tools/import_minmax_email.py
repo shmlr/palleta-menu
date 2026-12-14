@@ -51,6 +51,7 @@ EXPECTED_HEADERS = {
 }
 MAX_BYTES = 25_000_000
 MAX_ROWS = 40_000
+MAX_REPORT_AGE = timedelta(hours=24)
 
 
 def fail(message: str):
@@ -164,7 +165,7 @@ def run(report_path, catalog_path, allowlist_path, *, sender, subject, email_sen
         fail("email timestamp and report filename timestamp disagree")
     if captured > now + timedelta(minutes=2):
         fail("report time is in the future")
-    if now - captured > timedelta(hours=8):
+    if now - captured > MAX_REPORT_AGE:
         fail("XLS is too old for an evening price import")
     manifest = json.loads(Path(allowlist_path).read_text(encoding="utf-8"))
     catalog = json.loads(Path(catalog_path).read_text(encoding="utf-8"))
@@ -236,13 +237,21 @@ def run(report_path, catalog_path, allowlist_path, *, sender, subject, email_sen
             if abs(source["price"] - prior) > prior * Decimal(".50"):
                 fail(pid + ": club price changed by more than 50%; needs manual review")
         old_time = p.get("price_snapshot_time")
-        if old_time and captured <= timestamp(old_time, pid + ".price_snapshot_time"):
-            fail(pid + ": report is not newer than imported price snapshot")
+        if old_time:
+            previous_capture = timestamp(old_time, pid + ".price_snapshot_time")
+            if captured < previous_capture:
+                fail(pid + ": report is not newer than imported price snapshot")
+            if captured == previous_capture:
+                if not isinstance(old, (int, float)) or isinstance(old, bool) or Decimal(str(old)) != source["price"]:
+                    fail(pid + ": same report timestamp has a different price")
+                continue  # Validated replay: no mutation, no new price PR.
         if p.get("price_as_of") and captured.date() < datetime.strptime(p["price_as_of"], "%Y-%m-%d").date():
             fail(pid + ": report date older than product price")
         changes.append((p, source["price"]))
     if not changes:
-        fail("nothing matched")
+        return catalog, {"result": "NO_NEW_REPORT", "capture": captured.isoformat(timespec="seconds"),
+                         "source_rows": len(rows), "updated_prices": 0,
+                         "products": [], "stock_published": False}
     as_of = captured.date().isoformat()
     iso = captured.isoformat(timespec="seconds")
     for p, price in changes:
@@ -288,7 +297,7 @@ def main():
             args.xls, args.catalog, args.allowlist,
             sender=args.sender, subject=args.subject, email_sent_at=args.email_sent_at,
             identity_path=args.identity_review)
-        if args.write:
+        if args.write and audit["updated_prices"]:
             target = args.catalog.resolve()
             target.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile("w", dir=target.parent, encoding="utf-8",
@@ -296,7 +305,8 @@ def main():
                 temp.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
                 staged = Path(temp.name)
             os.replace(staged, target)
-        audit["mode"] = "CATALOG_UPDATED" if args.write else "DRY_RUN_NO_WRITES"
+        audit["mode"] = ("NO_CHANGES" if not audit["updated_prices"] else
+                         "CATALOG_UPDATED" if args.write else "DRY_RUN_NO_WRITES")
         print(json.dumps(audit, ensure_ascii=False, indent=2))
     except (ValueError, xlrd.XLRDError, OSError, KeyError, TypeError) as exc:
         print("FAIL_CLOSED: " + str(exc))

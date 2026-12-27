@@ -48,12 +48,6 @@ function updateOrderLink(){
  if(wa){if(p.pending.length){wa.setAttribute('href',whatsappHref(lastPlan));wa.removeAttribute('aria-disabled');wa.textContent='Отправить список в WhatsApp ↗';}else{wa.removeAttribute('href');wa.setAttribute('aria-disabled','true');wa.textContent='Все товары отмечены как купленные';}}
 }
 
-// Attribution only: no recipe identity or paid entitlement is inferred from these parameters.
-const BERBENA_RECIPES='https://berbena.pro/prorecepty';
-function berbenaHref(content='general'){
- const token=/^[a-z0-9_-]{1,80}$/i.test(content)?content:'general';
- return BERBENA_RECIPES+'?utm_source=palleta_menu&utm_medium=referral&utm_campaign=recipes_to_berbena&utm_content='+encodeURIComponent(token);
-}
 function saveState(){
  try{if(!window.localStorage)return;window.localStorage.setItem(STORE_KEY,JSON.stringify({version:3,step,seed,prefs,fixed,chosen,checked:[...checkedItems],home:[...homeIngredients],wishes:purchaseWishes}));}catch(e){}
 }
@@ -133,7 +127,7 @@ function renderQuestion(){
  if(step)document.getElementById('back').onclick=()=>{step--;render()};
  document.getElementById('home-from-questions').onclick=showHome;
 }
-function renderRecipeDetails(r){return `<details><summary class="small">Как готовить и состав на порцию</summary><p class="small">${Object.entries(r.ingredients_per_person).map(([id,v])=>`${esc(catalog.byIngredient[id].name)} ${qfmt(v)} ${esc(catalog.byIngredient[id].unit)}`).join(' · ')}</p><ol>${r.steps.map(t=>`<li class="small">${esc(t)}</li>`).join('')}</ol><p class="small">${esc(r.pantry_note)}</p><p class="small"><a class="link" target="_blank" rel="noopener noreferrer" href="${esc(berbenaHref('recipe_'+r.id))}">Другие рецепты на berbena.pro ↗</a></p></details>`;}
+function renderRecipeDetails(r){return `<details><summary class="small">Как готовить и состав на порцию</summary><p class="small">${Object.entries(r.ingredients_per_person).map(([id,v])=>`${esc(catalog.byIngredient[id].name)} ${qfmt(v)} ${esc(catalog.byIngredient[id].unit)}`).join(' · ')}</p><ol>${r.steps.map(t=>`<li class="small">${esc(t)}</li>`).join('')}</ol><p class="small">${esc(r.pantry_note)}</p></details>`;}
 function alternativesFor(slot){
  const recipesForMeal=recipes.filter(r=>r.meal===slot.meal&&r.minutes<=prefs.time&&!r.tags.some(t=>prefs.excl.includes(t)));
  // Availability across the entire selected week's cart is checked by the planner when a user chooses an alternative.

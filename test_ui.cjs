@@ -2,8 +2,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');const basedir=_
 function run(saved=null){const elems={};const storage={data:saved,getItem(){return this.data},setItem(key,value){this.data=value}};const app={html:'',_cache:{},get innerHTML(){return this.html},set innerHTML(v){this.html=v;this._cache={}},querySelectorAll(sel){if(this._cache[sel])return this._cache[sel];if(sel==='[data-answer]')return this._cache[sel]= [...this.html.matchAll(/data-answer="([^"]+)"/g)].map(m=>({dataset:{answer:m[1]},set onclick(f){this.on=f},click(){this.on?.()}}));if(sel==='[data-slot]'||sel==='[data-ingredient]')return [];return []}};const document={getElementById:id=>id==='app'?app:(elems[id]??={id,click(){this.onclick?.()}})};const fetch=async url=>({ok:true,json:async()=>url.includes('products')?p:r});const ctx={window:{PalletaCore:core,fetch,scrollTo(){},prompt(){},localStorage:storage},document,navigator:{clipboard:{writeText:async()=>{}}},fetch,console};vm.runInNewContext(fs.readFileSync(basedir+'app.js','utf8'),ctx);return {app,document,storage};}
 (async()=>{const t=run();await new Promise(resolve=>setImmediate(resolve));assert(t.app.innerHTML.includes('Что приготовить на этой неделе?'),t.app.innerHTML.slice(0,400));assert(t.app.innerHTML.includes('Составить меню'));assert(t.app.innerHTML.includes('Выберите количество людей, время и ограничения.'),'grammatical plural on home');assert(!t.app.innerHTML.includes('Выберите количество человек, время и ограничения.'),'no outdated wording');t.document.getElementById('start-menu').click();assert(t.app.innerHTML.includes('На сколько дней составить меню?'));function answer(v){const el=t.app.querySelectorAll('[data-answer]').find(x=>x.dataset.answer===String(v));assert(el,'missing option '+v);el.click();}answer(3);assert(t.app.innerHTML.includes('На сколько человек'));answer(4);console.log('SECOND QUESTION',t.app.html.slice(0,900));answer(60);answer(12000);t.document.getElementById('next').click();assert(t.app.innerHTML.includes('Семейное меню на 3 дня'));assert.strictEqual((t.app.innerHTML.match(/class="slot"/g)||[]).length,9);assert(t.app.innerHTML.includes('Список покупок в Паллете'));assert(t.app.innerHTML.includes('data-wish='),'product-level preference input available');assert(t.app.innerHTML.includes('id="budget-progress"'),'budget-linked order status available');
 assert(!t.app.innerHTML.includes('id="berbena-recipes-referral"'),'no repeated PROРЕЦЕПТЫ upsell inside generated menu');
-assert(t.app.innerHTML.includes('utm_campaign=recipes_to_berbena'),'campaign attribution attached');
-assert(t.app.innerHTML.includes('utm_content=recipe_'),'individual selected meal attribution attached');
+assert(!/berbena\.pro|recipes_to_berbena|79637940001|local.?point/i.test(t.app.innerHTML),'no referrals in generated menu');
 assert(!t.app.innerHTML.includes('Ссылка не гарантирует наличие выбранного блюда'),'duplicate detailed promo removed, footer remains');assert(t.app.innerHTML.includes('Дома или купить отдельно'));assert(t.app.innerHTML.includes('shopping-check'));assert(t.app.innerHTML.includes('data-home='));assert(!t.app.innerHTML.includes('вес. позиции'));assert(t.app.innerHTML.includes('Заменить на аналог'));assert(t.app.innerHTML.includes('id="whatsapp"'));assert(t.app.innerHTML.includes('https://wa.me/79882040001?text='));assert(t.app.innerHTML.includes('Отправить список в WhatsApp'));
 assert(t.app.innerHTML.includes('Кто ест дома?'));
 assert.equal((t.app.innerHTML.match(/data-attendance="/g)||[]).length,9,'editable attendance on all 3-day meals');
@@ -48,25 +47,11 @@ const index=fs.readFileSync(basedir+'index.html','utf8');
 const manifest=JSON.parse(fs.readFileSync(basedir+'manifest.webmanifest','utf8'));
 const sw=fs.readFileSync(basedir+'sw.js','utf8');
 assert(index.includes('rel="manifest"'));
-assert(index.includes('href="https://wa.me/79637940001?text='),'Local Point referral uses independently verified contact');
-assert(index.includes('lp-referral-link'),'Local Point referral visible under main menu');
 for(const file of ['index.html','start.html']){
  const source=fs.readFileSync(basedir+file,'utf8');
- assert(source.includes('<img class="lp-referral-logo" src="./assets/local-point-logo.webp"'),'official LP logo visible on '+file);
- assert(source.includes('href="tel:+79637940001"'),'click-to-call on '+file);
- assert(source.includes('+7 963 794-00-01'),'displayed phone formatted on '+file);
- assert(source.includes('Написать в WhatsApp'),'separate WhatsApp action on '+file);
- assert(source.includes('https://t.me/Local_01'),'Telegram URL from owner '+file);
- assert(source.includes('https://max.ru/u/f9LHodD0cOLOdqweo6ZD2M-8go71XGKMQN7-aZq8vsAcHJBEE3f3_rRGGqI'),'MAX URL from owner '+file);
- assert.equal((source.match(/class="lp-referral"/g)||[]).length,1,'only one Local Point block '+file);
- assert.equal((source.match(/class="lp-icon-btn /g)||[]).length,4,'four compact clickable contact icons '+file);
- assert(source.includes('.lp-referral-phone{display:inline-flex;min-height:44px;align-items:center;color:#052132;font-size:15px;font-weight:800;text-decoration:none!important;'),'no underlining on LP phone '+file);
- assert(source.includes('Local Point для бизнеса'),'LP copy without em dash '+file);
+ assert(!/berbena\.pro|local.?point|79637940001|t\.me\/Local_01/i.test(source),'no external promotion in '+file);
  assert(!source.includes('—'),'no long dash in static page '+file);
- assert(source.indexOf('class="lp-referral"')>source.indexOf('class="cross-brand"'),'LP block remains near bottom of '+file);
 }
-assert(index.includes('berbena.pro/prorecepty?utm_source=palleta_menu'),'deep link into PROРЕЦЕПТЫ landing product');
-assert(fs.readFileSync(basedir+'start.html','utf8').includes('lp-referral-link'),'new start URL also has LP CTA');
 assert(manifest.display==='standalone');
 assert(manifest.icons.length>=2);
 assert(sw.includes('products.json')&&sw.includes('recipes.json'));
@@ -89,8 +74,4 @@ assert.strictEqual(ico.readUInt16LE(2),1);
 assert(index.includes('palleta-favicon-32.png?v=20261014-final'));
 assert(manifest.icons.some(x=>x.sizes==='192x192')&&manifest.icons.some(x=>x.sizes==='512x512'));
 assert(sw.includes('favicon.ico'));
-const lpLogo=fs.readFileSync(basedir+'assets/local-point-logo.webp');
-assert.equal(lpLogo.subarray(0,4).toString('ascii'),'RIFF','authentic Local Point logo WebP file');
-assert.equal(lpLogo.subarray(8,12).toString('ascii'),'WEBP','authentic Local Point logo WebP file');
-assert(lpLogo.length>2000,'Local Point logo not a placeholder');
-console.log('PASS: approved Palleta favicon and PWA icon dimensions; Local Point original WebP');
+console.log('PASS: approved Palleta favicon and PWA icon dimensions');
